@@ -18,6 +18,8 @@ class FeatureReducer(BaseEstimator, TransformerMixin):
 
     Steps (all learned from the training data only):
       1. Drop near-constant columns (one value covers >= `max_dominant_share` of rows).
+         Also find columns that are exact copies of each other (the raw data has two
+         such pairs, e.g. "Current Liability to Equity" == "Current Liabilities/Equity").
       2. Quantile-transform every remaining column to a standard normal.
          Several raw columns contain placeholder-like values around 1e9-1e10 next
          to values in [0, 1]; a rank-based transform neutralises them and puts
@@ -54,12 +56,36 @@ class FeatureReducer(BaseEstimator, TransformerMixin):
         ).fit(X[self.input_cols_])
         Z = pd.DataFrame(self.quantile_.transform(X[self.input_cols_]), columns=self.input_cols_)
 
-        self.mutual_info_ = pd.Series(
+        mutual_info = pd.Series(
             mutual_info_classif(Z, y, random_state=self.random_state), index=self.input_cols_
-        ).sort_values(ascending=False)
+        )
+
+        # Exact duplicates get different MI scores from the estimator's random noise.
+        # Keep the alphabetically first name of each duplicate group, give it the
+        # group's best score (so its rank is unchanged), and record the others as
+        # redundant with r = 1.0. MI is still computed on every column above so the
+        # noise, and therefore every other feature's score, is unaffected.
+        kept_dup, dropped_dup = {}, {}
+        for col in self.input_cols_:
+            for rep in kept_dup:
+                if X[col].equals(X[rep]):
+                    kept_dup[rep].append(col)
+                    break
+            else:
+                kept_dup[col] = [col]
+
+        for group in kept_dup.values():
+            if len(group) > 1:
+                rep = min(group)
+                mutual_info[rep] = mutual_info[group].max()
+                for dup in group:
+                    if dup != rep:
+                        dropped_dup[dup] = rep
+
+        self.mutual_info_ = mutual_info.drop(list(dropped_dup)).sort_values(ascending=False)
 
         corr = Z.corr().abs()
-        kept, self.dropped_correlated_ = [], {}
+        kept, self.dropped_correlated_ = [], {d: (rep, 1.0) for d, rep in dropped_dup.items()}
         for col in self.mutual_info_.index:
             partner = next((k for k in kept if corr.loc[col, k] > self.corr_threshold), None)
             if partner is None:
