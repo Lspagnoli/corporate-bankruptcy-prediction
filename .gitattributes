@@ -1,0 +1,11 @@
+# Text files: store and check out with LF
+* text=auto eol=lf
+
+# Data: store byte-for-byte
+*.csv     -text
+
+# Binary
+*.joblib  binary
+*.pdf     binary
+*.docx    binary
+*.png     binary
