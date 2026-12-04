@@ -6,9 +6,10 @@ are produced the same way for every subgroup. Run from `notebooks/`.
 Typical use (see TEMPLATE_Subgroup.ipynb):
     X, y = load_subgroup(SUBGROUP)
     rank_features(X, y)
-    cv_report(pipeline, X, y, FEATURES, threshold)
+    report, oof = cv_report(pipeline, X, y, FEATURES)
+    threshold_options(oof, y)
+    cv_report(pipeline, X, y, FEATURES, threshold)[0]
     pipeline.fit(X[FEATURES], y)
-    threshold_options(pipeline.predict_proba(X[FEATURES])[:, 1], y)
     model = SubgroupModel(SUBGROUP, FEATURES, pipeline, threshold)
     table3_row(model, "First Last")
     confusion_tables(model)
@@ -93,20 +94,23 @@ def _counts(y, pred):
 def cv_report(pipeline, X, y, features, threshold=0.5, n_splits=5, random_state=SEED):
     """Estimates model performance on companies it hasn't seen.
     Every prediction comes from a model that didn't train on that company.
+    Returns `(report, proba)`: a one-row table of counts at `threshold`, and each
+    company's out-of-fold bankruptcy probability.
+    If cross-validation isn't possible, `report` holds a note and `proba` is None.
     """
     cv = make_cv(y, n_splits, random_state)
     try:
         proba = cross_val_predict(clone(pipeline), X[features], y, cv=cv, method="predict_proba")[:, 1]
     except ValueError as e:
-        # Typically casued by a training fold with no bankrupt company (only 2-3 in the subgroup)
-        return pd.DataFrame([{"note": f"cross-validation not possible for this subgroup: {e}"}])
+        # Typically caused by a training fold with no bankrupt company (only 2-3 in the subgroup)
+        return pd.DataFrame([{"note": f"cross-validation not possible for this subgroup: {e}"}]), None
 
     row = {"folds": cv.get_n_splits(), "threshold": threshold, **_counts(y, (proba >= threshold).astype(int))}
-    return pd.DataFrame([row], index=["out-of-fold"])
+    return pd.DataFrame([row], index=["out-of-fold"]), proba
 
 def threshold_options(proba, y):
     """For each threshold that changes how many bankrupt companies are caught, return TT and false positives.
-    `proba` is the fitted model's bankruptcy probability on the subgroup's data.
+    `proba` should be the out-of-fold probabilities from `cv_report`.
     Pick the threshold that catches what you need while flagging the fewest healthy companies.
     """
     rows = []
