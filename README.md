@@ -136,7 +136,7 @@ Don't use Colab's **File → Save a copy in GitHub**: it commits only the notebo
 
 - Notebooks run from `notebooks/`, so paths are relative to it: `../data/...`, `../models/...`.
   `import preprocessing` works for any notebook in `notebooks/`. In Colab, the first cell from the Colab section handles this.
-- **§3.3.2 member notebooks:** name them `MemberName_SubgroupNumber.ipynb` (e.g. `FirstLast_3.ipynb` for subgroup 3),
+- **§3.3.2 member notebooks:** copy `notebooks/TEMPLATE_Subgroup.ipynb` to `MemberName_SubgroupNumber.ipynb` (e.g. `FirstLast_3.ipynb` for subgroup 3),
   put them in `notebooks/`, read `../data/subgroups/subgroup_<k>.csv`, and save your model to
   `../models/subgroup_<k>.joblib`.
 - **Don't rerun `1_TrainingData.ipynb` without telling the team.** It regenerates everything in
