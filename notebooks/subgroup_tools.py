@@ -1,20 +1,7 @@
-"""Shared helpers for the Section 3.3.2 subgroup notebooks.
+"""Shared helpers for the subgroup notebooks (Section 3.3.2).
 
-Every member uses these so that Table 3 rows, confusion tables, and saved models
-are produced the same way for every subgroup. Run from `notebooks/`.
-
-Typical use (see TEMPLATE_Subgroup.ipynb):
-    X, y = load_subgroup(SUBGROUP)
-    rank_features(X, y)
-    report, oof = cv_report(pipeline, X, y, FEATURES)
-    threshold_options(oof, y)
-    cv_report(pipeline, X, y, FEATURES, threshold)[0]
-    pipeline.fit(X[FEATURES], y)
-    model = SubgroupModel(SUBGROUP, FEATURES, pipeline, threshold)
-    table3_row(model, "First Last")
-    confusion_tables(model)
-    test_flag_count(model)
-    save_and_verify(model)
+Every member uses these so Table 3 rows, confusion tables and saved models are
+made the same way for every subgroup. Run from `notebooks/`.
 """
 from pathlib import Path
 
@@ -30,7 +17,7 @@ from preprocessing import ID_COL, TARGET_COL, SubgroupModel
 DATA_DIR = Path("../data")
 MODEL_DIR = Path("../models")
 SEED = 42
-TEST_FLAG_LIMIT = 202   # spec: flags must be < 20% of the 1012 test companies, so at most 202
+TEST_FLAG_LIMIT = 202   # flags must be < 20% of the 1012 test companies, so at most 202
 
 # Data
 
@@ -43,9 +30,8 @@ def load_subgroup(k):
     return X, y
 
 def rank_features(X, y, random_state=SEED):
-    """Rank raw features by mutual information with bankruptcy *within this subgroup*.
-    Columns with a single value in this subgroup, or that are exact copies of
-    another column are dropped (keeps first alphabetically).
+    """Rank features by mutual information with bankruptcy within this subgroup.
+    Constant columns and exact duplicates (keeping the first alphabetically) are skipped.
     """
     keep, seen = [], {}
     for col in sorted(X.columns):
@@ -70,9 +56,8 @@ def rank_features(X, y, random_state=SEED):
 # Cross-validation
 
 def make_cv(y, n_splits=5, random_state=SEED):
-    """Stratified K-fold with at most one fold per bankrupt company.
-    Use this for the StackingClassifier's `cv` too; with only 2 or 3 bankrupt
-    companies, 5 folds would leave some training folds with none.
+    """Stratified K-fold with no more folds than bankrupt companies.
+    Also used for the stacking model's `cv`, so no training fold is left without a bankrupt company.
     """
     n_pos = int(np.sum(y == 1))
     if n_pos < 2:
@@ -90,27 +75,22 @@ def _counts(y, pred):
             "healthy flagged %": round(100 * ft / (ft + ff), 2) if ft + ff else float("nan")}
 
 def cv_report(pipeline, X, y, features, threshold=0.5, n_splits=5, random_state=SEED):
-    """Estimates model performance on companies it hasn't seen.
-    Every prediction comes from a model that didn't train on that company.
-    Returns `(report, proba)`: a one-row table of counts at `threshold`, and each
-    company's out-of-fold bankruptcy probability.
-    If cross-validation isn't possible, `report` holds a note and `proba` is None.
+    """Out-of-fold results: each company is predicted by a model that didn't train on it.
+    Returns (report, proba): counts at `threshold` and each company's out-of-fold probability.
+    If cross-validation fails, report holds a note and proba is None.
     """
     cv = make_cv(y, n_splits, random_state)
     try:
         proba = cross_val_predict(clone(pipeline), X[features], y, cv=cv, method="predict_proba")[:, 1]
     except ValueError as e:
-        # Typically caused by a training fold with no bankrupt company (only 2-3 in the subgroup)
+        # usually a training fold with no bankrupt company
         return pd.DataFrame([{"note": f"cross-validation not possible for this subgroup: {e}"}]), None
 
     row = {"folds": cv.get_n_splits(), "threshold": threshold, **_counts(y, (proba >= threshold).astype(int))}
     return pd.DataFrame([row], index=["out-of-fold"]), proba
 
 def threshold_options(proba, y):
-    """For each threshold that changes how many bankrupt companies are caught, return TT and false positives.
-    `proba` should be the out-of-fold probabilities from `cv_report`.
-    Pick the threshold that catches what you need while flagging the fewest healthy companies.
-    """
+    """For each cutoff that changes how many bankrupt companies are caught, list TT, TF and FT."""
     rows = []
     for t in np.unique(proba[y == 1])[::-1]:
         pred = (proba >= t).astype(int)
@@ -154,9 +134,7 @@ def confusion_tables(model):
 # Team checks
 
 def test_flag_count(model):
-    """How many test companies are routed to this subgroup, and how many this model flags.
-    Uses only test features, without labels. All subgroups together may flag at most 202 test companies.
-    """
+    """Test companies routed to this subgroup and how many this model flags (no test labels used)."""
     test = pd.read_csv(DATA_DIR / "raw" / "test_data.csv")
     test.columns = test.columns.str.strip()
     preprocessor = joblib.load(MODEL_DIR / "preprocessor.joblib")

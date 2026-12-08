@@ -1,8 +1,7 @@
-"""Shared preprocessing for the bankruptcy-prediction project (Section 3.1).
+"""Preprocessing and model classes shared by the notebooks.
 
-Kept in its own module so the fitted object can be saved with joblib in the
-training notebook and loaded in the generalization notebook (joblib needs the
-class definition to be importable when it unpickles the object).
+They live in a module so that objects saved with joblib in one notebook can be
+loaded in another.
 """
 import pandas as pd
 from sklearn.base import BaseEstimator, TransformerMixin
@@ -19,21 +18,17 @@ def _clean(X):
     return X.drop(columns=[c for c in (ID_COL, TARGET_COL) if c in X.columns])
 
 class FeatureReducer(BaseEstimator, TransformerMixin):
-    """Reduce the 95 raw features to `n_features` clustering-ready features.
+    """Reduce the 95 raw features to `n_features` features for clustering.
 
-    Steps (all learned from the training data only):
-      1. Drop near-constant columns (one value covers >= `max_dominant_share` of rows).
-         Also find columns that are exact copies of each other (the raw data has two
-         such pairs, e.g. "Current Liability to Equity" == "Current Liabilities/Equity").
-      2. Quantile-transform every remaining column to a standard normal.
-         Several raw columns contain placeholder-like values around 1e9-1e10 next
-         to values in [0, 1]; a rank-based transform neutralises them and puts
-         every feature on the same scale, which distance-based clustering needs.
-      3. Rank features by mutual information with the target.
-      4. Walk that ranking and drop any feature whose |correlation| with an
-         already-kept feature exceeds `corr_threshold` (keeps the more informative
-         member of each redundant pair).
-      5. Keep the top `n_features` survivors.
+    Fitted on the training data only:
+      1. Drop near-constant columns (one value in >= `max_dominant_share` of rows).
+      2. Quantile-transform each column to a standard normal. Some raw columns have
+         values around 1e9 next to values between 0 and 1, and this keeps them
+         from dominating the distances.
+      3. Rank features by mutual information with bankruptcy.
+      4. Going down that ranking, drop exact duplicates and any feature with
+         |r| > `corr_threshold` to one already kept.
+      5. Keep the top `n_features`.
     """
 
     def __init__(self, n_features=50, corr_threshold=0.90, max_dominant_share=0.99,
@@ -59,11 +54,8 @@ class FeatureReducer(BaseEstimator, TransformerMixin):
             mutual_info_classif(Z, y, random_state=self.random_state), index=self.input_cols_
         )
 
-        # Exact duplicates get different MI scores from the estimator's random noise.
-        # Keep the alphabetically first name of each duplicate group, give it the
-        # group's best score (so its rank is unchanged), and record the others as
-        # redundant with r = 1.0. MI is still computed on every column above so the
-        # noise, and therefore every other feature's score, is unaffected.
+        # Exact duplicate columns get slightly different MI scores. Keep the alphabetically
+        # first one with the group's best score, and mark the rest as redundant (r = 1.0).
         kept_dup, dropped_dup = {}, {}
         for col in self.input_cols_:
             for rep in kept_dup:
@@ -105,13 +97,10 @@ class FeatureReducer(BaseEstimator, TransformerMixin):
     def get_feature_names_out(self, input_features=None):
         return list(self.features_)
 
-# Section 3.3 objects (saved with joblib, loaded in the generalization notebook)
+# Section 3.3 models, saved with joblib
 
 class ClusterRouter:
-    """Predicts a company's subgroup ID from the preprocessed features.
-
-    Expects the output of the fitted FeatureReducer (``preprocessor.joblib``).
-    """
+    """Predicts a company's subgroup from its preprocessed features (the output of preprocessor.joblib)."""
 
     def __init__(self, features, model):
         self.features = list(features)
@@ -122,11 +111,9 @@ class ClusterRouter:
 
 
 class SubgroupModel:
-    """One subgroup's preprocessing + fitted stacking model in a single object.
+    """One subgroup's features, fitted pipeline and threshold.
 
-    ``predict`` takes the *original* (raw) company rows, selects this subgroup's
-    features, applies the subgroup's own scaling, and thresholds the stacking
-    model's bankruptcy probability.
+    `predict` takes raw company rows and returns 0/1 bankruptcy predictions.
     """
 
     def __init__(self, subgroup, features, pipeline, threshold):
