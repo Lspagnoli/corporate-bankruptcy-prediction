@@ -22,10 +22,8 @@ import joblib
 import numpy as np
 import pandas as pd
 from sklearn.base import clone
-from sklearn.ensemble import StackingClassifier
 from sklearn.feature_selection import mutual_info_classif
 from sklearn.model_selection import StratifiedKFold, cross_val_predict
-from sklearn.pipeline import Pipeline
 
 from preprocessing import ID_COL, TARGET_COL, SubgroupModel
 
@@ -124,20 +122,9 @@ def threshold_options(proba, y):
 # Reporting on the full subgroup
 
 def _stack_and_inputs(model, X):
-    """Return the fitted StackingClassifier and the inputs its base models see."""
-    pipe = model.pipeline
-    Xf = X[model.features]
-
-    if isinstance(pipe, Pipeline):
-        stack = pipe[-1]
-        Xt = pipe[:-1].transform(Xf) if len(pipe) > 1 else Xf
-    else:
-        stack, Xt = pipe, Xf
-
-    if not isinstance(stack, StackingClassifier):
-        raise TypeError("The model's last step must be a StackingClassifier.")
-
-    return stack, Xt
+    """Return the fitted StackingClassifier and the scaled inputs its base models see."""
+    pipe = model.pipeline   # every subgroup model is Pipeline([scaler, StackingClassifier])
+    return pipe[-1], pipe[:-1].transform(X[model.features])
 
 def table3_row(model, student_name):
     """This subgroup's Table 3 row, computed on its full original train data."""

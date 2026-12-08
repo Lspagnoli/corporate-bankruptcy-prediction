@@ -12,6 +12,11 @@ from sklearn.preprocessing import QuantileTransformer
 ID_COL = "Index"
 TARGET_COL = "Bankrupt?"
 
+def _clean(X):
+    """Strip the leading spaces from column names and drop the Index and target columns."""
+    X = X.copy()
+    X.columns = X.columns.str.strip()
+    return X.drop(columns=[c for c in (ID_COL, TARGET_COL) if c in X.columns])
 
 class FeatureReducer(BaseEstimator, TransformerMixin):
     """Reduce the 95 raw features to `n_features` clustering-ready features.
@@ -38,14 +43,8 @@ class FeatureReducer(BaseEstimator, TransformerMixin):
         self.max_dominant_share = max_dominant_share
         self.random_state = random_state
 
-    @staticmethod
-    def _clean(X):
-        X = X.copy()
-        X.columns = X.columns.str.strip()
-        return X.drop(columns=[c for c in (ID_COL, TARGET_COL) if c in X.columns])
-
     def fit(self, X, y):
-        X = self._clean(X)
+        X = _clean(X)
 
         dominant = X.apply(lambda c: c.value_counts(normalize=True).iloc[0])
         self.dropped_constant_ = dominant[dominant >= self.max_dominant_share].index.tolist()
@@ -98,7 +97,7 @@ class FeatureReducer(BaseEstimator, TransformerMixin):
         return self
 
     def transform(self, X):
-        X = self._clean(X)
+        X = _clean(X)
         Z = pd.DataFrame(self.quantile_.transform(X[self.input_cols_]),
                          columns=self.input_cols_, index=X.index)
         return Z[self.features_]
@@ -107,14 +106,9 @@ class FeatureReducer(BaseEstimator, TransformerMixin):
         return list(self.features_)
 
 # Section 3.3 objects (saved with joblib, loaded in the generalization notebook)
-def _strip(X):
-    X = X.copy()
-    X.columns = X.columns.str.strip()
-    return X
-
 
 class ClusterRouter:
-    """§3.3.1: predicts a company's subgroup ID from the preprocessed features.
+    """Predicts a company's subgroup ID from the preprocessed features.
 
     Expects the output of the fitted FeatureReducer (``preprocessor.joblib``).
     """
@@ -128,7 +122,7 @@ class ClusterRouter:
 
 
 class SubgroupModel:
-    """§3.3.2: one subgroup's preprocessing + fitted stacking model in a single object.
+    """One subgroup's preprocessing + fitted stacking model in a single object.
 
     ``predict`` takes the *original* (raw) company rows, selects this subgroup's
     features, applies the subgroup's own scaling, and thresholds the stacking
@@ -146,7 +140,7 @@ class SubgroupModel:
         return len(self.features)
 
     def predict_proba(self, X_raw):
-        return self.pipeline.predict_proba(_strip(X_raw)[self.features])[:, 1]
+        return self.pipeline.predict_proba(_clean(X_raw)[self.features])[:, 1]
 
     def predict(self, X_raw):
         return (self.predict_proba(X_raw) >= self.threshold).astype(int)
